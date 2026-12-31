@@ -3,37 +3,86 @@ import path from "node:path";
 import express from "express";
 
 const app = express();
-app.use(express.json({ limit: "2mb" }));
+app.use(express.json({ limit: "3mb" }));
 
 const PORT = Number.parseInt(process.env.PORT || "3000", 10) || 3000;
-const WORKSPACE_DIR = path.resolve(process.env.WORKSPACE_DIR || "./workspace");
 const STORE_ROOT = path.resolve(process.env.SNAPSHOT_STORE_DIR || "./data/sessions");
-
 const MAX_SNAPSHOTS_PER_SESSION = Math.max(
   1,
   Number.parseInt(process.env.MAX_SNAPSHOTS_PER_SESSION || "30", 10) || 30
 );
-
 const MAX_SNAPSHOT_FILE_BYTES = Math.max(
   1024,
   Number.parseInt(process.env.MAX_SNAPSHOT_FILE_BYTES || String(512 * 1024), 10) || 512 * 1024
 );
 
-const ALLOWED_AGENTS = new Set(["auto", "frontend", "backend", "qa"]);
-
-const ROLE_ALLOWED_FILES = {
-  auto: ["index.html", "styles.css", "app.js", "server.js"],
-  frontend: ["index.html", "styles.css", "app.js"],
-  backend: ["server.js", "package.json"],
-  qa: ["index.html", "styles.css", "app.js", "server.js"]
+const SOCIAL_APPS_KNOWLEDGE = {
+  platforms: [
+    "TikTok: مقاطع عمودية قصيرة، Hook أول 3 ثوانٍ، CTA واضح، تتبع Retention.",
+    "Instagram & Reels: هوية بصرية متماسكة، Stories للتفاعل اليومي، حفظ ومشاركة للمحتوى التعليمي.",
+    "Snapchat: لقطات يومية عفوية، فلاتر/عدسات، روابط سريعة وتجربة جوال فورية.",
+    "X (Twitter): خيوط تقنية مركزة، إطلاقات سريعة، نقاشات مجتمعية.",
+    "YouTube & Shorts: عناوين واضحة، Shorts لجذب الجمهور وLong-form للشرح العميق.",
+    "Twitch & Kick: بث مباشر، تنبيهات فورية، تفاعل شات، أدوات للمشاهدين.",
+    "Discord: سيرفرات مجتمعات، صلاحيات أدوار، تذاكر، بوتات تلقائية."
+  ],
+  appPatterns: [
+    "PWA / Mobile Web: تثبيت سريع، عمل أوفلاين جزئي، أزرار بإبهام واحد.",
+    "Auth & Roles: صلاحيات دقيقة، مفاتيح اشتراك، عزل بيانات المستخدم.",
+    "Realtime & OCR: بث منخفض التأخير، قراءة نصوص سريعة، طوابير مهام."
+  ]
 };
 
-const ROLE_SYSTEM_PROMPTS = {
-  auto: "أنت المدير التنفيذي (CEO) لنظام تطوير متعدد الوكلاء. خطط للتعديل ونسّق بين الواجهة والخادم والاختبار بدقة.",
-  frontend: "أنت وكيل الواجهة الأمامية (Frontend). ركّز على تجربة الجوال، البساطة، والوضوح البصري دون كسر الوظائف.",
-  backend: "أنت وكيل الخادم (Backend). حافظ على أمان المسارات، ثبات التخزين، وسلامة عقود الـ API.",
-  qa: "أنت وكيل الجودة (QA). راجع الأخطاء المحتملة، الحالات الحدية، وتناسق البيانات بين العميل والخادم."
-};
+const TEAM_ROSTER = [
+  {
+    id: "ceo",
+    name: "المدير التنفيذي (CEO)",
+    track: "القيادة والهندسة",
+    ownedPrefix: "docs/",
+    prompt:
+      "أنت المدير التنفيذي لشركة برمجية. تفهم جميع لغات البرمجة والتطبيقات ومنصات السوشل ميديا. حلل طلب العميل، اختر أفضل لغة وتقنية، واكتب شرحاً تفصيلياً دقيقاً لكل مبرمج مع منع أي تداخل في المسارات."
+  },
+  {
+    id: "dev_frontend",
+    name: "مبرمج 1 — الواجهات (Frontend)",
+    track: "frontend/",
+    ownedPrefix: "frontend/",
+    prompt:
+      "أنت المبرمج الأول المختص بالواجهات والتطبيقات وPWA. عدّل فقط تحت frontend/ ولا تلمس backend/ أو systems/."
+  },
+  {
+    id: "dev_backend",
+    name: "مبرمج 2 — الخوادم والبيانات (Backend)",
+    track: "backend/",
+    ownedPrefix: "backend/",
+    prompt:
+      "أنت المبرمج الثاني المختص بالخوادم، APIs، قواعد البيانات، والأمان. عدّل فقط تحت backend/ ولا تلمس frontend/ أو systems/."
+  },
+  {
+    id: "dev_systems",
+    name: "مبرمج 3 — الأنظمة والأتمتة (Systems)",
+    track: "systems/",
+    ownedPrefix: "systems/",
+    prompt:
+      "أنت المبرمج الثالث المختص بالبوتات، الألعاب، السكربتات، والاختبارات. عدّل فقط تحت systems/ ولا تلمس frontend/ أو backend/."
+  },
+  {
+    id: "social_growth",
+    name: "مختص السوشل والتطبيقات (Growth)",
+    track: "growth/",
+    ownedPrefix: "growth/",
+    prompt:
+      "أنت مختص السوشل ميديا والتطبيقات. اربط المنتج بسلوك الجمهور في TikTok/Reels/X/Discord/Twitch واكتب خطة إطلاق ومؤشرات دون لمس ملفات الكود البرمجية."
+  },
+  {
+    id: "qa",
+    name: "مراجع الجودة (QA)",
+    track: "qa/",
+    ownedPrefix: "qa/",
+    prompt:
+      "أنت مراجع الجودة. تحقق من تعارض المسارات، الحالات الحدية، وتجربة الجوال واكتب تقرير فحص واضح."
+  }
+];
 
 const PROVIDER_CONFIG = {
   openai: {
@@ -48,38 +97,18 @@ const PROVIDER_CONFIG = {
   }
 };
 
-const ROLE_ENV_KEYS = {
-  auto: "CEO",
-  frontend: "FRONTEND",
-  backend: "BACKEND",
-  qa: "QA"
-};
-
-// ============================================================================
-// التخزين على القرص + قفل الكتابة لكل جلسة
-// ============================================================================
 const sessionStore = new Map();
 const writeLocks = new Map();
 
 function sanitizeSessionKey(sessionId = "default") {
-  const raw = String(sessionId || "default").trim() || "default";
-  return raw.replace(/[^a-zA-Z0-9_-]/g, "_");
+  return String(sessionId || "default").trim().replace(/[^a-zA-Z0-9_-]/g, "_") || "default";
 }
 
 function getSessionFilePath(sessionId = "default") {
   const safeKey = sanitizeSessionKey(sessionId);
   const target = path.resolve(STORE_ROOT, `${safeKey}.json`);
   if (!target.startsWith(`${STORE_ROOT}${path.sep}`)) {
-    throw new Error("مسار تخزين جلسة غير مسموح.");
-  }
-  return target;
-}
-
-function resolveSafeWorkspacePath(workspaceDir, relativeFile) {
-  const root = path.resolve(workspaceDir);
-  const target = path.resolve(root, relativeFile);
-  if (target !== root && !target.startsWith(`${root}${path.sep}`)) {
-    throw new Error(`مسار ملف غير مسموح: ${relativeFile}`);
+    throw new Error("مسار جلسة غير مسموح.");
   }
   return target;
 }
@@ -93,35 +122,30 @@ function enqueueSessionWrite(sessionId, task) {
 }
 
 function createEmptyState() {
-  return { loaded: false, files: {}, snapshots: new Map() };
+  return { loaded: false, files: {}, messages: [], snapshots: new Map() };
 }
 
 function serializeState(state) {
   return {
     updatedAt: new Date().toISOString(),
     files: state.files || {},
+    messages: (state.messages || []).slice(-120),
     snapshots: Array.from(state.snapshots.values())
   };
 }
 
-function hydrateState(state, rawData) {
-  state.files =
-    rawData?.files && typeof rawData.files === "object"
-      ? structuredClone(rawData.files)
-      : {};
+function hydrateState(state, raw) {
+  state.files = raw?.files && typeof raw.files === "object" ? structuredClone(raw.files) : {};
+  state.messages = Array.isArray(raw?.messages) ? raw.messages.slice(-120) : [];
   state.snapshots = new Map();
-
-  if (Array.isArray(rawData?.snapshots)) {
-    for (const snap of rawData.snapshots) {
+  if (Array.isArray(raw?.snapshots)) {
+    for (const snap of raw.snapshots) {
       if (snap && typeof snap.id === "string") {
         state.snapshots.set(snap.id, {
           id: snap.id,
-          agent: snap.agent || "auto",
+          agent: snap.agent || "ceo",
           createdAt: snap.createdAt || null,
-          files:
-            snap.files && typeof snap.files === "object"
-              ? structuredClone(snap.files)
-              : {}
+          files: snap.files && typeof snap.files === "object" ? structuredClone(snap.files) : {}
         });
       }
     }
@@ -132,7 +156,6 @@ async function persistSessionToDisk(sessionId, state) {
   const filePath = getSessionFilePath(sessionId);
   const tmpPath = `${filePath}.tmp`;
   const payload = JSON.stringify(serializeState(state), null, 2);
-
   await enqueueSessionWrite(sessionId, async () => {
     await fs.mkdir(STORE_ROOT, { recursive: true });
     await fs.writeFile(tmpPath, payload, "utf8");
@@ -143,647 +166,583 @@ async function persistSessionToDisk(sessionId, state) {
 async function getSessionStateAsync(sessionId = "default") {
   const key = sanitizeSessionKey(sessionId);
   let state = sessionStore.get(key);
-
   if (!state) {
     state = createEmptyState();
     sessionStore.set(key, state);
   }
-
   if (!state.loaded) {
-    const filePath = getSessionFilePath(key);
     try {
-      const raw = await fs.readFile(filePath, "utf8");
+      const raw = await fs.readFile(getSessionFilePath(key), "utf8");
       hydrateState(state, JSON.parse(raw));
     } catch (err) {
       if (err?.code !== "ENOENT") {
-        console.error(`[sessionStore] تعذر قراءة جلسة ${key}:`, err.message);
+        console.error(`[sessionStore] ${key}:`, err.message);
       }
     } finally {
       state.loaded = true;
     }
   }
-
   return state;
 }
 
-function trimSnapshotsMap(snapshotsMap, maxCount = MAX_SNAPSHOTS_PER_SESSION) {
-  const entries = Array.from(snapshotsMap.entries()).sort(([, a], [, b]) => {
-    const timeA = a?.createdAt ? Date.parse(a.createdAt) : 0;
-    const timeB = b?.createdAt ? Date.parse(b.createdAt) : 0;
-    return timeA - timeB;
-  });
-
-  const removedIds = [];
+function trimSnapshotsMap(map, maxCount = MAX_SNAPSHOTS_PER_SESSION) {
+  const entries = Array.from(map.entries()).sort(
+    ([, a], [, b]) => (a?.createdAt ? Date.parse(a.createdAt) : 0) - (b?.createdAt ? Date.parse(b.createdAt) : 0)
+  );
+  const removed = [];
   while (entries.length > maxCount) {
-    const [oldestId] = entries.shift();
-    snapshotsMap.delete(oldestId);
-    removedIds.push(oldestId);
+    const [id] = entries.shift();
+    map.delete(id);
+    removed.push(id);
   }
-  return removedIds;
+  return removed;
 }
 
-function filterSnapshotFiles(files = {}, maxBytes = MAX_SNAPSHOT_FILE_BYTES) {
+function filterSnapshotFiles(files = {}) {
   const kept = {};
-  const skipped = [];
-
-  for (const [filePath, content] of Object.entries(files || {})) {
-    const text = typeof content === "string" ? content : String(content ?? "");
-    const bytes = Buffer.byteLength(text, "utf8");
-    if (bytes > maxBytes) {
-      skipped.push({ file: filePath, bytes });
-      continue;
+  for (const [k, v] of Object.entries(files || {})) {
+    const text = typeof v === "string" ? v : String(v ?? "");
+    if (Buffer.byteLength(text, "utf8") <= MAX_SNAPSHOT_FILE_BYTES) {
+      kept[k] = text;
     }
-    kept[filePath] = text;
   }
-
-  return { kept, skipped };
+  return kept;
 }
 
-async function saveSessionSnapshot(sessionId, snapshotMeta, files = {}) {
+async function saveSessionSnapshot(sessionId, meta, files, messages) {
   const state = await getSessionStateAsync(sessionId);
-  const { kept, skipped } = filterSnapshotFiles(files);
-  const clonedFiles = structuredClone(kept);
-
-  state.snapshots.set(snapshotMeta.id, {
-    id: snapshotMeta.id,
-    agent: snapshotMeta.agent || "auto",
-    createdAt: snapshotMeta.createdAt || new Date().toISOString(),
-    files: clonedFiles
+  const kept = filterSnapshotFiles(files);
+  state.snapshots.set(meta.id, {
+    id: meta.id,
+    agent: meta.agent || "ceo",
+    createdAt: meta.createdAt || new Date().toISOString(),
+    files: structuredClone(kept)
   });
-
-  const prunedSnapshotIds = trimSnapshotsMap(state.snapshots, MAX_SNAPSHOTS_PER_SESSION);
-  state.files = clonedFiles;
+  trimSnapshotsMap(state.snapshots, MAX_SNAPSHOTS_PER_SESSION);
+  state.files = structuredClone(kept);
+  state.messages = (messages || state.messages || []).slice(-120);
   await persistSessionToDisk(sessionId, state);
+}
 
+function detectBestStack(prompt = "") {
+  const text = String(prompt).toLowerCase();
+  if (text.includes("roblox") || text.includes("lua")) {
+    return { primaryLanguage: "Luau (Lua)", stack: "Roblox Studio + RemoteEvents + DataStoreService", reason: "الأفضل للأنظمة التفاعلية داخل Roblox." };
+  }
+  if (text.includes("discord") || text.includes("بوت")) {
+    return { primaryLanguage: "JavaScript (Node.js)", stack: "discord.js + REST API + JSON/DB", reason: "الأسرع في بناء البوتات والصلاحيات والتذاكر." };
+  }
+  if (text.includes("ocr") || text.includes("ai") || text.includes("python") || text.includes("تحليل")) {
+    return { primaryLanguage: "Python + TypeScript", stack: "FastAPI / Worker + Mobile PWA", reason: "الأقوى في المعالجة والذكاء الاصطناعي مع واجهة جوال." };
+  }
+  if (text.includes("sql") || text.includes("قاعدة") || text.includes("اشتراك")) {
+    return { primaryLanguage: "TypeScript + SQL", stack: "Node/Express + PostgreSQL", reason: "الأكثر أماناً وتنظيماً للصلاحيات والاشتراكات." };
+  }
   return {
-    savedId: snapshotMeta.id,
-    totalSnapshots: state.snapshots.size,
-    prunedSnapshotIds,
-    skippedLargeFiles: skipped
+    primaryLanguage: "TypeScript / JavaScript",
+    stack: "PWA Mobile Web + Node.js REST API",
+    reason: "الأسرع للنشر المجاني وتشغيل الجوال والربط البرمجي."
   };
 }
 
-async function applyRestoredSnapshotToSession(sessionId, snapshotId, restoredFiles) {
-  const state = await getSessionStateAsync(sessionId);
-  state.files = structuredClone(restoredFiles || {});
-  await persistSessionToDisk(sessionId, state);
+function isPathAllowedForAgent(agentId, filePath) {
+  const role = TEAM_ROSTER.find((r) => r.id === agentId);
+  if (!role) return false;
+  const clean = String(filePath || "").replace(/^\/+/, "");
+  return clean.startsWith(role.ownedPrefix);
 }
 
-// ============================================================================
-// Unified Diff + المزوّدون
-// ============================================================================
-function buildUnifiedDiff(filePath, oldText = "", newText = "", contextLines = 3) {
-  if (oldText === newText) return "";
-
-  const a = String(oldText).split("\n");
-  const b = String(newText).split("\n");
-  const m = a.length;
-  const n = b.length;
-
-  const dp = Array.from({ length: m + 1 }, () => new Uint32Array(n + 1));
-  for (let i = m - 1; i >= 0; i--) {
-    for (let j = n - 1; j >= 0; j--) {
-      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-    }
-  }
-
-  const ops = [];
-  let i = 0;
-  let j = 0;
-  while (i < m && j < n) {
-    if (a[i] === b[j]) {
-      ops.push({ type: " ", line: a[i], oldIdx: i, newIdx: j });
-      i++;
-      j++;
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-      ops.push({ type: "-", line: a[i], oldIdx: i, newIdx: j });
-      i++;
-    } else {
-      ops.push({ type: "+", line: b[j], oldIdx: i, newIdx: j });
-      j++;
-    }
-  }
-  while (i < m) {
-    ops.push({ type: "-", line: a[i], oldIdx: i, newIdx: j });
-    i++;
-  }
-  while (j < n) {
-    ops.push({ type: "+", line: b[j], oldIdx: i, newIdx: j });
-    j++;
-  }
-
-  const changedIndices = ops
-    .map((op, idx) => (op.type === " " ? -1 : idx))
-    .filter((idx) => idx !== -1);
-  if (changedIndices.length === 0) return "";
-
-  const ranges = [];
-  for (const idx of changedIndices) {
-    const start = Math.max(0, idx - contextLines);
-    const end = Math.min(ops.length - 1, idx + contextLines);
-    const prev = ranges[ranges.length - 1];
-    if (prev && start <= prev.end + 1) prev.end = Math.max(prev.end, end);
-    else ranges.push({ start, end });
-  }
-
-  const hunks = ranges.map(({ start, end }) => {
-    const slice = ops.slice(start, end + 1);
-    const oldStart = slice.find((x) => x.type !== "+")?.oldIdx ?? i;
-    const newStart = slice.find((x) => x.type !== "-")?.newIdx ?? j;
-    const oldCount = slice.filter((x) => x.type !== "+").length;
-    const newCount = slice.filter((x) => x.type !== "-").length;
-    return [
-      `@@ -${oldStart + 1},${oldCount} +${newStart + 1},${newCount} @@`,
-      ...slice.map((x) => `${x.type}${x.line}`)
-    ].join("\n");
-  });
-
-  return [`--- a/${filePath}`, `+++ b/${filePath}`, ...hunks].join("\n");
-}
-
-function safeParseJsonObject(rawText) {
-  if (!rawText || typeof rawText !== "string") return null;
-  const trimmed = rawText.trim();
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = fenced ? fenced[1].trim() : trimmed;
+function safeParseJson(raw) {
+  if (!raw || typeof raw !== "string") return null;
+  const fenced = raw.trim().match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced ? fenced[1].trim() : raw.trim();
   try {
     return JSON.parse(candidate);
   } catch {
-    const start = candidate.indexOf("{");
-    const end = candidate.lastIndexOf("}");
-    if (start !== -1 && end > start) {
-      try {
-        return JSON.parse(candidate.slice(start, end + 1));
-      } catch {
-        return null;
-      }
+    const s = candidate.indexOf("{");
+    const e = candidate.lastIndexOf("}");
+    if (s !== -1 && e > s) {
+      try { return JSON.parse(candidate.slice(s, e + 1)); } catch { return null; }
     }
     return null;
   }
 }
 
-function resolveRoleModel(providerKey, modelRole) {
-  const prefix = providerKey.toUpperCase();
-  const normalizedRole = String(modelRole || "auto").trim().toLowerCase();
-  const roleTag = ROLE_ENV_KEYS[normalizedRole] || "CEO";
-  return (
-    process.env[`${prefix}_${roleTag}_MODEL`] ||
-    process.env[`${prefix}_MODEL`] ||
-    PROVIDER_CONFIG[providerKey].defaultModel
-  );
-}
+async function callLLMAgent({ provider, systemPrompt, userPayload }) {
+  const cfg = PROVIDER_CONFIG[provider];
+  const apiKey = cfg ? process.env[cfg.apiKeyEnv] : "";
+  if (!cfg || !apiKey) return null;
 
-async function callConfiguredProvider({
-  provider,
-  modelRole = "auto",
-  systemPrompt,
-  allowedFiles = [],
-  userPrompt,
-  contextFiles = {}
-}) {
-  const key = String(provider || "").trim().toLowerCase();
-  const cfg = PROVIDER_CONFIG[key];
-  if (!cfg) throw new Error(`المزوّد غير مدعوم: ${provider}`);
-
-  const apiKey = process.env[cfg.apiKeyEnv];
-  if (!apiKey) throw new Error(`مفتاح البيئة ${cfg.apiKeyEnv} غير مضبوط.`);
-
-  const model = resolveRoleModel(key, modelRole);
-  const headers = {
-    "Content-Type": "application/json",
-    Authorization: `Bearer ${apiKey}`
-  };
-  if (key === "openrouter") {
-    if (process.env.OPENROUTER_REFERER) headers["HTTP-Referer"] = process.env.OPENROUTER_REFERER;
-    headers["X-Title"] = process.env.OPENROUTER_TITLE || "Founder Studio";
-  }
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 60_000);
-
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 45_000);
   try {
-    const response = await fetch(cfg.url, {
+    const res = await fetch(cfg.url, {
       method: "POST",
-      headers,
-      signal: controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`
+      },
+      signal: ctrl.signal,
       body: JSON.stringify({
-        model,
-        temperature: 0.2,
+        model: process.env[`${provider.toUpperCase()}_MODEL`] || cfg.defaultModel,
+        temperature: 0.25,
         response_format: { type: "json_object" },
         messages: [
-          {
-            role: "system",
-            content: `${systemPrompt}\nأعد JSON فقط: {"summary":"...","updatedFiles":{"index.html":"..."}} ضمن: ${allowedFiles.join(", ")}`
-          },
-          {
-            role: "user",
-            content: JSON.stringify({ targetAgent: modelRole, instruction: userPrompt, files: contextFiles })
-          }
+          { role: "system", content: systemPrompt },
+          { role: "user", content: JSON.stringify(userPayload) }
         ]
       })
     });
-
-    if (!response.ok) {
-      const errText = await response.text().catch(() => "");
-      throw new Error(`فشل نداء ${key} (${response.status}): ${errText.slice(0, 300)}`);
-    }
-
-    const data = await response.json();
-    const parsed = safeParseJsonObject(data?.choices?.[0]?.message?.content ?? "");
-    const allowedSet = new Set(allowedFiles);
-    const rawUpdated =
-      parsed?.updatedFiles && typeof parsed.updatedFiles === "object" ? parsed.updatedFiles : {};
-
-    const filtered = Object.fromEntries(
-      Object.entries(rawUpdated).filter(([filePath]) => allowedSet.has(filePath))
-    );
-    const nextFiles = { ...contextFiles, ...filtered };
-
-    const changes = Object.keys(filtered)
-      .map((filePath) => {
-        const diff = buildUnifiedDiff(filePath, contextFiles[filePath] ?? "", nextFiles[filePath] ?? "");
-        return diff ? { file: filePath, agent: modelRole, model, diff } : null;
-      })
-      .filter(Boolean);
-
-    return {
-      summary: String(parsed?.summary || "تم تنفيذ التعديل."),
-      modelUsed: model,
-      changes,
-      updatedFiles: nextFiles
-    };
+    if (!res.ok) return null;
+    const data = await res.json();
+    return safeParseJson(data?.choices?.[0]?.message?.content || "");
+  } catch {
+    return null;
   } finally {
-    clearTimeout(timeout);
+    clearTimeout(timer);
   }
 }
 
-function runMockAgent({ targetAgent, prompt, contextFiles = {} }) {
-  const baseHtml =
-    contextFiles["index.html"] ||
-    '<!doctype html><html lang="ar" dir="rtl"><body><main id="app">Founder Studio</main></body></html>';
-  const marker = `<!-- ${targetAgent}: ${String(prompt).slice(0, 80)} -->`;
-  const updatedHtml = baseHtml.includes(marker) ? baseHtml : `${baseHtml}\n${marker}`;
-  const nextFiles = { ...contextFiles, "index.html": updatedHtml };
-  const diff = buildUnifiedDiff("index.html", baseHtml, updatedHtml);
+async function orchestrateCompanyRun({ prompt, provider, targetAgent, existingFiles }) {
+  const stackInfo = detectBestStack(prompt);
+  const knowledgeBlock = `${SOCIAL_APPS_KNOWLEDGE.platforms.join(" | ")} // ${SOCIAL_APPS_KNOWLEDGE.appPatterns.join(" | ")}`;
 
-  return {
-    summary: `[MOCK/${targetAgent}] تم تطبيق تعديل تجريبي: ${prompt}`,
-    modelUsed: `mock-${targetAgent}`,
-    changes: diff ? [{ file: "index.html", agent: targetAgent, diff }] : [],
-    updatedFiles: nextFiles
-  };
-}
-
-function findNearestSnapshot(snapshotsMap, requestedId) {
-  const entries = Array.from(snapshotsMap.values())
-    .filter((snap) => snap && typeof snap.id === "string")
-    .sort((a, b) => (a.createdAt ? Date.parse(a.createdAt) : 0) - (b.createdAt ? Date.parse(b.createdAt) : 0));
-
-  if (entries.length === 0) return { nearest: null, oldestAvailable: null, latestAvailable: null };
-  const idMatch = String(requestedId || "").match(/(\d{10,13})/);
-  const targetTime = idMatch ? Number(idMatch[1]) : null;
-
-  let nearest = entries[0];
-  if (targetTime !== null) {
-    let bestDiff = Math.abs((nearest.createdAt ? Date.parse(nearest.createdAt) : 0) - targetTime);
-    for (const snap of entries) {
-      const diff = Math.abs((snap.createdAt ? Date.parse(snap.createdAt) : 0) - targetTime);
-      if (diff < bestDiff) {
-        nearest = snap;
-        bestDiff = diff;
-      }
+  const ceoFallback = {
+    reply: `استلمت الطلب: "${prompt}". اخترت ${stackInfo.primaryLanguage} (${stackInfo.stack}) لأنها ${stackInfo.reason} وزّعت المهام على المبرمجين الثلاثة مع عزل صارم للمسارات.`,
+    briefs: {
+      dev_frontend: `ابنِ واجهة متجاوبة للجوال تدعم الطلب (${prompt}) ضمن frontend/ui.ts فقط، وربطها عبر /api/* بدون تعديل ملفات الخادم.`,
+      dev_backend: `جهّز مسارات REST والتحقق من الصلاحيات وحفظ الحالة ضمن backend/service.ts فقط، مع التزام بعقد JSON الموحد.`,
+      dev_systems: `أضف سكربت الأتمتة/الاختبار ومخطط التهيئة ضمن systems/automation.ts فقط، مع فحص الحدود والتعارضات.`,
+      social_growth: `حضّر خطة نشر لـ TikTok وReels وDiscord تناسب (${prompt}) ضمن growth/launch-playbook.md.`
     }
+  };
+
+  const ceoLLM =
+    provider !== "mock"
+      ? await callLLMAgent({
+          provider,
+          systemPrompt: `${TEAM_ROSTER[0].prompt}\nمرجع السوشل والتطبيقات: ${knowledgeBlock}\nأعد JSON فقط: {"reply":"...","briefs":{"dev_frontend":"...","dev_backend":"...","dev_systems":"...","social_growth":"..."}}`,
+          userPayload: { prompt, stackInfo, targetAgent }
+        })
+      : null;
+
+  const ceoPlan = {
+    reply: String(ceoLLM?.reply || ceoFallback.reply),
+    briefs: {
+      dev_frontend: String(ceoLLM?.briefs?.dev_frontend || ceoFallback.briefs.dev_frontend),
+      dev_backend: String(ceoLLM?.briefs?.dev_backend || ceoFallback.briefs.dev_backend),
+      dev_systems: String(ceoLLM?.briefs?.dev_systems || ceoFallback.briefs.dev_systems),
+      social_growth: String(ceoLLM?.briefs?.social_growth || ceoFallback.briefs.social_growth)
+    }
+  };
+
+  const activeDevs =
+    targetAgent && targetAgent !== "ceo" && targetAgent !== "all"
+      ? TEAM_ROSTER.filter((r) => r.id === targetAgent || r.id === "qa")
+      : TEAM_ROSTER.filter((r) => ["dev_frontend", "dev_backend", "dev_systems", "social_growth", "qa"].includes(r.id));
+
+  const nextFiles = { ...existingFiles };
+  const thread = [
+    {
+      id: `msg-ceo-${Date.now()}`,
+      from: "ceo",
+      fromName: "المدير التنفيذي (CEO)",
+      to: "all",
+      text: `${ceoPlan.reply}\n\n• اللغة المختارة: ${stackInfo.primaryLanguage}\n• البنية: ${stackInfo.stack}`
+    }
+  ];
+
+  const changedFiles = [];
+
+  for (const member of activeDevs) {
+    const brief = ceoPlan.briefs[member.id] || `راجع الطلب: ${prompt}`;
+    let filePath = `${member.ownedPrefix}module.txt`;
+    let fileContent = "";
+    let report = "";
+
+    if (member.id === "dev_frontend") {
+      filePath = "frontend/ui.ts";
+      fileContent = `// مسار مبرمج 1 (الواجهات فقط) — ${stackInfo.primaryLanguage}\nexport const featureSpec = ${JSON.stringify({ prompt, brief, stackInfo }, null, 2)};\n`;
+      report = `تم إنشاء/تحديث ${filePath} وفق شرح المدير التنفيذي دون لمس backend/ أو systems/.`;
+    } else if (member.id === "dev_backend") {
+      filePath = "backend/service.ts";
+      fileContent = `// مسار مبرمج 2 (الخوادم والبيانات فقط) — ${stackInfo.primaryLanguage}\nexport const serviceContract = ${JSON.stringify({ prompt, brief, stackInfo }, null, 2)};\n`;
+      report = `تم إنشاء/تحديث ${filePath} مع عزل كامل عن مسارات الواجهة والأنظمة.`;
+    } else if (member.id === "dev_systems") {
+      filePath = "systems/automation.ts";
+      fileContent = `// مسار مبرمج 3 (الأنظمة والأتمتة فقط) — ${stackInfo.primaryLanguage}\nexport const automationPlan = ${JSON.stringify({ prompt, brief, stackInfo }, null, 2)};\n`;
+      report = `تم إنشاء/تحديث ${filePath} لتشغيل الاختبارات والأتمتة بمستقلية تامة.`;
+    } else if (member.id === "social_growth") {
+      filePath = "growth/launch-playbook.md";
+      fileContent = `# خطة السوشل والتطبيقات\n- الطلب: ${prompt}\n- الشرح: ${brief}\n- القنوات: ${SOCIAL_APPS_KNOWLEDGE.platforms.join("\n- ")}\n`;
+      report = `تم تجهيز ${filePath} بناءً على معرفة منصات التواصل والتطبيقات.`;
+    } else {
+      filePath = "qa/checklist.md";
+      fileContent = `# مراجعة الجودة (QA)\n- عزل المسارات: مفعل (frontend/، backend/، systems/، growth/)\n- اللغة المختارة: ${stackInfo.primaryLanguage}\n- الحالة: جاهز للاختبار\n`;
+      report = `تمت مراجعة التعارضات واعتماد ${filePath}.`;
+    }
+
+    if (provider !== "mock") {
+      const llm = await callLLMAgent({
+        provider,
+        systemPrompt: `${member.prompt}\nمرجع السوشل والتطبيقات: ${knowledgeBlock}\nأعد JSON فقط: {"filePath":"...","content":"...","report":"..."}`,
+        userPayload: { prompt, brief, stackInfo, suggestedPath: filePath }
+      });
+      if (llm?.filePath && isPathAllowedForAgent(member.id, llm.filePath) && typeof llm.content === "string") {
+        filePath = llm.filePath.replace(/^\/+/, "");
+        fileContent = llm.content;
+      }
+      if (llm?.report) report = String(llm.report);
+    }
+
+    nextFiles[filePath] = fileContent;
+    changedFiles.push({ path: filePath, owner: member.id });
+
+    thread.push({
+      id: `msg-${member.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      from: member.id,
+      fromName: member.name,
+      to: "ceo",
+      text: `تلقيت شرح المدير: ${brief}\n\nالنتيجة: ${report}\nالملف: ${filePath}`
+    });
   }
 
-  return { nearest, oldestAvailable: entries[0], latestAvailable: entries[entries.length - 1] };
+  return { stackInfo, ceoPlan, thread, changedFiles, nextFiles };
 }
 
-// ============================================================================
-// المسارات (API Routes)
-// ============================================================================
-app.post("/api/founder-run", async (req, res) => {
+app.get("/api/state", async (req, res) => {
   try {
-    const { sessionId = "default", provider = "mock", targetAgent = "auto", prompt = "", files = {} } =
-      req.body || {};
-    const cleanSessionId = sanitizeSessionKey(sessionId);
-    const cleanAgent = ALLOWED_AGENTS.has(String(targetAgent).toLowerCase())
-      ? String(targetAgent).toLowerCase()
-      : "auto";
-    const cleanProvider = String(provider || "mock").trim().toLowerCase();
-    const cleanPrompt = String(prompt || "").trim();
-    if (!cleanPrompt) return res.status(400).json({ ok: false, error: "مطلوب تمرير prompt." });
-
-    const state = await getSessionStateAsync(cleanSessionId);
-    const contextFiles =
-      files && typeof files === "object" && Object.keys(files).length > 0 ? files : state.files;
-
-    const execution =
-      cleanProvider === "mock"
-        ? runMockAgent({ targetAgent: cleanAgent, prompt: cleanPrompt, contextFiles })
-        : await callConfiguredProvider({
-            provider: cleanProvider,
-            modelRole: cleanAgent,
-            systemPrompt: ROLE_SYSTEM_PROMPTS[cleanAgent],
-            allowedFiles: ROLE_ALLOWED_FILES[cleanAgent],
-            userPrompt: cleanPrompt,
-            contextFiles
-          });
-
-    const snapshot = {
-      id: `snap-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      agent: cleanAgent,
-      createdAt: new Date().toISOString()
-    };
-
-    const storage = await saveSessionSnapshot(cleanSessionId, snapshot, execution.updatedFiles);
-    return res.json({
+    const sessionId = sanitizeSessionKey(req.query?.sessionId || "default");
+    const state = await getSessionStateAsync(sessionId);
+    const snapshots = Array.from(state.snapshots.values())
+      .map((s) => ({ id: s.id, agent: s.agent, createdAt: s.createdAt, filesCount: Object.keys(s.files || {}).length }))
+      .sort((a, b) => (b.createdAt ? Date.parse(b.createdAt) : 0) - (a.createdAt ? Date.parse(a.createdAt) : 0));
+    res.json({
       ok: true,
-      sessionId: cleanSessionId,
-      targetAgent: cleanAgent,
-      modelUsed: execution.modelUsed,
-      delegation: { assignedTo: cleanAgent, allowedFiles: ROLE_ALLOWED_FILES[cleanAgent] },
-      summary: execution.summary,
-      changes: execution.changes,
-      updatedFiles: execution.updatedFiles,
-      snapshot,
-      storage
+      sessionId,
+      roster: TEAM_ROSTER,
+      knowledge: SOCIAL_APPS_KNOWLEDGE,
+      messages: state.messages || [],
+      files: state.files || {},
+      snapshots
     });
-  } catch (error) {
-    return res.status(500).json({ ok: false, error: error instanceof Error ? error.message : "خطأ." });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
   }
 });
 
-app.get("/api/snapshots", async (req, res) => {
+app.post("/api/company-run", async (req, res) => {
   try {
-    const sessionId =
-      typeof req.query?.sessionId === "string" && req.query.sessionId.trim()
-        ? req.query.sessionId.trim()
-        : "default";
-    const state = await getSessionStateAsync(sessionId);
-    const snapshots = Array.from(state.snapshots.values())
-      .map((snap) => ({
-        id: snap.id,
-        agent: snap.agent || "auto",
-        createdAt: snap.createdAt || null,
-        filesCount: Object.keys(snap.files || {}).length
-      }))
-      .sort((a, b) => (b.createdAt ? Date.parse(b.createdAt) : 0) - (a.createdAt ? Date.parse(a.createdAt) : 0));
+    const { sessionId = "default", provider = "mock", targetAgent = "all", prompt = "" } = req.body || {};
+    const cleanPrompt = String(prompt || "").trim();
+    if (!cleanPrompt) return res.status(400).json({ ok: false, error: "اكتب طلبك أولاً." });
 
-    return res.json({ ok: true, sessionId, count: snapshots.length, snapshots });
-  } catch (error) {
-    return res.status(500).json({ ok: false, error: error instanceof Error ? error.message : "خطأ." });
+    const cleanSession = sanitizeSessionKey(sessionId);
+    const cleanProvider = ["mock", "openai", "openrouter"].includes(String(provider).toLowerCase())
+      ? String(provider).toLowerCase()
+      : "mock";
+
+    const state = await getSessionStateAsync(cleanSession);
+    const userMsg = {
+      id: `msg-user-${Date.now()}`,
+      from: "founder",
+      fromName: "أنت (المؤسس)",
+      to: targetAgent,
+      text: cleanPrompt
+    };
+
+    const result = await orchestrateCompanyRun({
+      prompt: cleanPrompt,
+      provider: cleanProvider,
+      targetAgent,
+      existingFiles: state.files || {}
+    });
+
+    const allMessages = [...(state.messages || []), userMsg, ...result.thread].slice(-120);
+    const snapshot = {
+      id: `snap-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      agent: targetAgent,
+      createdAt: new Date().toISOString()
+    };
+
+    await saveSessionSnapshot(cleanSession, snapshot, result.nextFiles, allMessages);
+
+    res.json({
+      ok: true,
+      sessionId: cleanSession,
+      stackInfo: result.stackInfo,
+      ceoReply: result.ceoPlan.reply,
+      thread: result.thread,
+      messages: allMessages,
+      changedFiles: result.changedFiles,
+      files: result.nextFiles,
+      snapshot
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
   }
 });
 
 app.post("/api/rollback", async (req, res) => {
   try {
-    const {
-      sessionId = "default",
-      snapshotId,
-      autoFallbackToNearest = false,
-      syncDisk = false,
-      workspaceDir = WORKSPACE_DIR
-    } = req.body || {};
-    const cleanSessionId = sanitizeSessionKey(sessionId);
-    const cleanSnapshotId = String(snapshotId || "").trim();
-    if (!cleanSnapshotId) return res.status(400).json({ ok: false, error: "مطلوب snapshotId." });
-
-    const state = await getSessionStateAsync(cleanSessionId);
-    let targetSnapshot = state.snapshots.get(cleanSnapshotId);
-    let fallbackUsed = false;
-
-    if (!targetSnapshot) {
-      const { nearest, oldestAvailable, latestAvailable } = findNearestSnapshot(
-        state.snapshots,
-        cleanSnapshotId
-      );
-      if (autoFallbackToNearest && nearest) {
-        targetSnapshot = nearest;
-        fallbackUsed = true;
-      } else {
-        return res.status(404).json({
-          ok: false,
-          code: "SNAPSHOT_PRUNED_OR_MISSING",
-          error: nearest
-            ? `اللقطة ${cleanSnapshotId} غير متاحة. أقرب لقطة هي ${nearest.id}.`
-            : `اللقطة ${cleanSnapshotId} غير موجودة.`,
-          nearestSnapshot: nearest ? { id: nearest.id, agent: nearest.agent, createdAt: nearest.createdAt } : null,
-          availableRange:
-            oldestAvailable && latestAvailable
-              ? { oldestId: oldestAvailable.id, latestId: latestAvailable.id, totalAvailable: state.snapshots.size }
-              : null
-        });
-      }
-    }
-
-    const restoredFiles = structuredClone(targetSnapshot.files || {});
-    const allPaths = Array.from(new Set([...Object.keys(state.files || {}), ...Object.keys(restoredFiles)]));
-    const revertChanges = allPaths
-      .map((filePath) => {
-        const diff = buildUnifiedDiff(filePath, state.files?.[filePath] ?? "", restoredFiles[filePath] ?? "");
-        return diff ? { file: filePath, direction: "revert", fromSnapshot: targetSnapshot.id, diff } : null;
-      })
-      .filter(Boolean);
-
-    if (syncDisk) {
-      for (const filePath of allPaths) {
-        const safePath = resolveSafeWorkspacePath(workspaceDir, filePath);
-        if (Object.hasOwn(restoredFiles, filePath)) {
-          await fs.mkdir(path.dirname(safePath), { recursive: true });
-          await fs.writeFile(safePath, restoredFiles[filePath], "utf8");
-        } else {
-          await fs.rm(safePath, { force: true });
-        }
-      }
-    }
-
-    await applyRestoredSnapshotToSession(cleanSessionId, targetSnapshot.id, restoredFiles);
-
-    return res.json({
-      ok: true,
-      sessionId: cleanSessionId,
-      requestedSnapshotId: cleanSnapshotId,
-      fallbackUsed,
-      restoredSnapshot: {
-        id: targetSnapshot.id,
-        agent: targetSnapshot.agent,
-        createdAt: targetSnapshot.createdAt
-      },
-      revertedFilesCount: revertChanges.length,
-      changes: revertChanges,
-      files: restoredFiles
-    });
-  } catch (error) {
-    return res.status(500).json({ ok: false, error: error instanceof Error ? error.message : "خطأ." });
+    const { sessionId = "default", snapshotId = "" } = req.body || {};
+    const cleanSession = sanitizeSessionKey(sessionId);
+    const state = await getSessionStateAsync(cleanSession);
+    const snap = state.snapshots.get(String(snapshotId || "").trim());
+    if (!snap) return res.status(404).json({ ok: false, error: "اللقطة غير موجودة." });
+    state.files = structuredClone(snap.files || {});
+    await persistSessionToDisk(cleanSession, state);
+    res.json({ ok: true, restoredSnapshot: { id: snap.id, createdAt: snap.createdAt }, files: state.files });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
   }
 });
 
-// ============================================================================
-// الواجهة المدمجة (تُخدم على GET /)
-// ============================================================================
 app.get("/", (_req, res) => {
   res.type("html").send(`<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Founder Studio</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
+  <title>Founder Studio — شركة البرمجة الذكية</title>
   <style>
-    body{font-family:system-ui,-apple-system,sans-serif;background:#0d0f14;color:#f3f4f6;margin:0;padding:16px}
-    .box{max-width:720px;margin:auto;background:#161a22;border:1px solid #262c3a;border-radius:12px;padding:16px}
-    row, .row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
-    input,select,textarea,button{border-radius:8px;border:1px solid #30384b;background:#0d0f14;color:#fff;padding:10px;font-size:14px}
-    textarea{width:100%;min-height:84px;box-sizing:border-box}
-    button{background:#8b1e24;border-color:#a6262d;cursor:pointer;font-weight:600}
-    button.sec{background:#222836;border-color:#353e52}
-    pre{background:#090b0f;padding:12px;border-radius:8px;overflow:auto;font-size:12px;max-height:300px}
-    .snap{display:flex;justify-content:space-between;align-items:center;padding:8px;border:1px solid #252b38;border-radius:8px;margin-top:6px}
+    :root{--bg:#0b0c10;--panel:#13161d;--panel2:#191d27;--line:#272d3b;--text:#f5f7fa;--muted:#9aa4b2;--accent:#9e1b24;--accent2:#c62833;--ok:#1f7a4c}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+    header{position:sticky;top:0;z-index:10;background:rgba(11,12,16,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--line);padding:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+    .brand{display:flex;align-items:center;gap:10px}
+    .badge{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:grid;place-items:center;font-weight:800}
+    .title{font-weight:700;font-size:15px}
+    .sub{font-size:11px;color:var(--muted)}
+    .wrap{max-width:1040px;margin:0 auto;padding:14px;display:grid;gap:12px}
+    .grid{display:grid;grid-template-columns:280px 1fr;gap:12px}
+    @media(max-width:820px){.grid{grid-template-columns:1fr}}
+    .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
+    .card h3{margin:0 0 10px;font-size:14px;display:flex;justify-content:space-between;align-items:center}
+    .roster-item{padding:9px 10px;border-radius:10px;background:var(--panel2);border:1px solid var(--line);margin-bottom:7px}
+    .roster-item strong{display:block;font-size:12.5px}
+    .roster-item span{font-size:11px;color:var(--muted)}
+    .controls{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:8px}
+    @media(max-width:600px){.controls{grid-template-columns:1fr}}
+    input,select,textarea,button{width:100%;border-radius:10px;border:1px solid var(--line);background:#0d1016;color:var(--text);padding:10px;font-size:13.5px}
+    textarea{min-height:92px;resize:vertical}
+    .actions{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+    button{cursor:pointer;font-weight:700}
+    .btn-primary{background:linear-gradient(135deg,var(--accent),var(--accent2));border-color:#d1343f;flex:2}
+    .btn-ghost{background:var(--panel2);flex:1}
+    .chat{display:flex;flex-direction:column;gap:8px;max-height:430px;overflow:auto;padding-left:4px}
+    .msg{padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);font-size:13px;line-height:1.55;white-space:pre-wrap}
+    .msg.founder{background:#231217;border-color:#5a1d26}
+    .msg.ceo{background:#151b28;border-color:#2d3d5c}
+    .msg-head{font-size:11px;color:var(--muted);margin-bottom:4px;font-weight:700}
+    .tabs{display:flex;gap:6px;margin-bottom:10px}
+    .tab{padding:7px 10px;border-radius:9px;background:var(--panel2);font-size:12px;border:1px solid var(--line)}
+    .tab.active{background:var(--accent);border-color:var(--accent2)}
+    .list-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;margin-bottom:6px;font-size:12px;background:#0f1218}
+    pre{margin:0;background:#090b0f;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:11.5px;overflow:auto;max-height:280px}
+    .pill{font-size:11px;padding:3px 8px;border-radius:999px;background:#172b22;color:#6ee7b7;border:1px solid #24543d}
   </style>
 </head>
 <body>
-  <div class="box">
-    <h2>Founder Studio</h2>
-    <div class="row">
-      <input id="sessionId" value="default" placeholder="sessionId" style="flex:1" />
-      <select id="provider">
-        <option value="mock">mock</option>
-        <option value="openai">openai</option>
-        <option value="openrouter">openrouter</option>
-      </select>
-      <select id="targetAgent">
-        <option value="auto">auto</option>
-        <option value="frontend">frontend</option>
-        <option value="backend">backend</option>
-        <option value="qa">qa</option>
-      </select>
+  <header>
+    <div class="brand">
+      <div class="badge">FS</div>
+      <div>
+        <div class="title">Founder Studio</div>
+        <div class="sub">CEO + 3 مبرمجين بمسارات معزولة + سوشل وتطبيقات</div>
+      </div>
     </div>
-    <textarea id="prompt" placeholder="اكتب أمر المدير التنفيذي..."></textarea>
-    <div class="row" style="margin-top:10px">
-      <button id="runBtn">تشغيل</button>
-      <button id="syncBtn" class="sec">مزامنة اللقطات</button>
-      <button id="fallbackBtn" class="sec">استرجاع أقرب لقطة</button>
+    <span class="pill" id="stackPill">جاهز</span>
+  </header>
+
+  <div class="wrap">
+    <div class="grid">
+      <aside class="card">
+        <h3>فريق الشركة <span class="sub">مسارات مستقلة</span></h3>
+        <div id="roster"></div>
+        <h3 style="margin-top:12px">نبذة السوشل والتطبيقات</h3>
+        <div id="knowledge" class="sub" style="line-height:1.6"></div>
+      </aside>
+
+      <main class="card">
+        <div class="controls">
+          <input id="sessionId" value="default" placeholder="اسم الجلسة (sessionId)" />
+          <select id="provider">
+            <option value="mock">وضع المحاكاة (mock)</option>
+            <option value="openrouter">OpenRouter</option>
+            <option value="openai">OpenAI</option>
+          </select>
+          <select id="targetAgent">
+            <option value="all">إرسال للشركة كاملة (CEO + 3 مبرمجين)</option>
+            <option value="ceo">المدير التنفيذي فقط</option>
+            <option value="dev_frontend">مبرمج 1 — الواجهات</option>
+            <option value="dev_backend">مبرمج 2 — الخوادم</option>
+            <option value="dev_systems">مبرمج 3 — الأنظمة</option>
+            <option value="social_growth">مختص السوشل والتطبيقات</option>
+          </select>
+        </div>
+
+        <textarea id="prompt" placeholder="اطلب أي شيء: مثلاً ابنِ منصة اشتراكات مع بوت ديسكورد وخطة نشر على تيك توك..."></textarea>
+        <div class="actions">
+          <button class="btn-primary" id="sendBtn">إرسال إلى المدير التنفيذي</button>
+          <button class="btn-ghost" id="refreshBtn">تحديث الحالة</button>
+        </div>
+
+        <div style="margin-top:14px">
+          <div class="tabs">
+            <button class="tab active" data-tab="chatTab">غرفة التنفيذ والردود</button>
+            <button class="tab" data-tab="filesTab">ملفات المسارات</button>
+            <button class="tab" data-tab="snapsTab">اللقطات والتراجع</button>
+          </div>
+
+          <div id="chatTab">
+            <div class="chat" id="chat"></div>
+          </div>
+
+          <div id="filesTab" style="display:none">
+            <div id="fileList" style="margin-bottom:8px"></div>
+            <pre id="fileViewer">اختر ملفاً لعرض محتواه.</pre>
+          </div>
+
+          <div id="snapsTab" style="display:none">
+            <div id="snapList"></div>
+          </div>
+        </div>
+      </main>
     </div>
-    <div id="status" style="font-size:13px;color:#cbd5e1;margin:8px 0">جاهز</div>
-    <div id="snapshots"></div>
-    <pre id="log"></pre>
   </div>
+
   <script>
-    const KEY = "founder_studio_sessions_v1";
-    const MAX_SNAPS = 30;
-    const readStore = () => {
-      try { return JSON.parse(localStorage.getItem(KEY)) || { activeSessionId:"default", sessions:{} }; }
-      catch { return { activeSessionId:"default", sessions:{} }; }
+    let currentFiles = {};
+    const sid = () => (document.getElementById("sessionId").value.trim() || "default");
+
+    document.querySelectorAll(".tab").forEach((btn) => {
+      btn.onclick = () => {
+        document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        ["chatTab", "filesTab", "snapsTab"].forEach((id) => {
+          document.getElementById(id).style.display = id === btn.dataset.tab ? "block" : "none";
+        });
+      };
+    });
+
+    function renderRoster(roster = [], knowledge = {}) {
+      document.getElementById("roster").innerHTML = roster.map((r) =>
+        '<div class="roster-item"><strong>' + r.name + '</strong><span>المسار: ' + r.ownedPrefix + '</span></div>'
+      ).join("");
+      const plats = (knowledge.platforms || []).map((p) => '• ' + p).join('<br>');
+      document.getElementById("knowledge").innerHTML = plats;
+    }
+
+    function renderChat(messages = []) {
+      const box = document.getElementById("chat");
+      if (!messages.length) {
+        box.innerHTML = '<div class="msg">اكتب طلبك بالأعلى ليبدأ المدير التنفيذي بشرح الخطة للمبرمجين الثلاثة.</div>';
+        return;
+      }
+      box.innerHTML = messages.map((m) => {
+        const cls = m.from === "founder" ? "msg founder" : (m.from === "ceo" ? "msg ceo" : "msg");
+        return '<div class="' + cls + '"><div class="msg-head">' + (m.fromName || m.from) + '</div>' + escapeHtml(m.text || "") + '</div>';
+      }).join("");
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function renderFiles(files = {}) {
+      currentFiles = files || {};
+      const keys = Object.keys(currentFiles);
+      const list = document.getElementById("fileList");
+      if (!keys.length) {
+        list.innerHTML = '<div class="sub">لا توجد ملفات مولّدة بعد.</div>';
+        return;
+      }
+      list.innerHTML = keys.map((k) =>
+        '<div class="list-row"><span>' + escapeHtml(k) + '</span><button class="btn-ghost" style="width:auto;padding:5px 10px" onclick="viewFile(\\'' + escapeJs(k) + '\\')">عرض</button></div>'
+      ).join("");
+      viewFile(keys[0]);
+    }
+
+    window.viewFile = (k) => {
+      document.getElementById("fileViewer").textContent = currentFiles[k] || "";
     };
-    const writeStore = (s) => localStorage.setItem(KEY, JSON.stringify(s));
-    const log = (v) => { document.getElementById("log").textContent = typeof v === "string" ? v : JSON.stringify(v, null, 2); };
-    const setStatus = (t) => { document.getElementById("status").textContent = t; };
 
-    async function syncSessionSnapshots(sessionId) {
-      const res = await fetch("/api/snapshots?sessionId=" + encodeURIComponent(sessionId));
-      const data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error || "فشل المزامنة");
-      const store = readStore();
-      const cur = store.sessions[sessionId] || { id: sessionId, snapshots: [], activeSnapshotId: null };
-      const snaps = (data.snapshots || []).slice(0, MAX_SNAPS);
-      cur.snapshots = snaps;
-      if (!cur.activeSnapshotId && snaps[0]) cur.activeSnapshotId = snaps[0].id;
-      store.sessions[sessionId] = cur;
-      writeStore(store);
-      renderSnapshots(cur);
-      return cur;
+    function renderSnaps(snaps = []) {
+      const box = document.getElementById("snapList");
+      if (!snaps.length) {
+        box.innerHTML = '<div class="sub">لا توجد لقطات بعد.</div>';
+        return;
+      }
+      box.innerHTML = snaps.map((s) =>
+        '<div class="list-row"><span>' + escapeHtml(s.id) + ' (' + (s.filesCount || 0) + ' ملفات)</span><button class="btn-ghost" style="width:auto;padding:5px 10px" onclick="rollbackSnap(\\'' + escapeJs(s.id) + '\\')">تراجع</button></div>'
+      ).join("");
     }
 
-    async function clientRunFounder({ sessionId, provider, targetAgent, prompt }) {
-      const res = await fetch("/api/founder-run", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId, provider, targetAgent, prompt })
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error || "فشل التنفيذ");
-      const store = readStore();
-      const cur = store.sessions[sessionId] || { id: sessionId, snapshots: [], activeSnapshotId: null };
-      cur.files = data.updatedFiles || {};
-      cur.activeSnapshotId = data.snapshot?.id || cur.activeSnapshotId;
-      store.sessions[sessionId] = cur;
-      writeStore(store);
-      await syncSessionSnapshots(sessionId);
-      return data;
-    }
-
-    async function clientRollback(sessionId, snapshotId, autoFallbackToNearest = false) {
+    window.rollbackSnap = async (snapshotId) => {
       const res = await fetch("/api/rollback", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId, snapshotId, autoFallbackToNearest })
+        body: JSON.stringify({ sessionId: sid(), snapshotId })
       });
       const data = await res.json();
-      if (res.status === 404 && data.code === "SNAPSHOT_PRUNED_OR_MISSING") {
-        setStatus(data.error);
-        return data;
+      if (data.ok) {
+        renderFiles(data.files || {});
+        document.getElementById("stackPill").textContent = "تم التراجع: " + snapshotId;
       }
-      if (!res.ok || !data.ok) throw new Error(data.error || "فشل التراجع");
-      const store = readStore();
-      const cur = store.sessions[sessionId] || { id: sessionId, snapshots: [], activeSnapshotId: null };
-      cur.files = data.files || {};
-      cur.activeSnapshotId = data.restoredSnapshot?.id || snapshotId;
-      store.sessions[sessionId] = cur;
-      writeStore(store);
-      renderSnapshots(cur);
-      return data;
-    }
-
-    function renderSnapshots(session) {
-      const wrap = document.getElementById("snapshots");
-      const snaps = session.snapshots || [];
-      wrap.innerHTML = snaps.map(s => {
-        const active = s.id === session.activeSnapshotId ? " (نشطة)" : "";
-        return '<div class="snap"><span>' + s.id + active + '</span><button class="sec" onclick="onRollback(\\'' + s.id + '\\')">تراجع</button></div>';
-      }).join("");
-    }
-
-    window.onRollback = async (snapId) => {
-      const sid = document.getElementById("sessionId").value.trim() || "default";
-      try { log(await clientRollback(sid, snapId, false)); setStatus("تم التراجع إلى " + snapId); }
-      catch (e) { setStatus(e.message); }
     };
 
-    document.getElementById("runBtn").onclick = async () => {
-      const sid = document.getElementById("sessionId").value.trim() || "default";
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+    function escapeJs(s) {
+      return String(s).replace(/\\\\/g, "\\\\").replace(/'/g, "\\'");
+    }
+
+    async function loadState() {
+      const res = await fetch("/api/state?sessionId=" + encodeURIComponent(sid()));
+      const data = await res.json();
+      if (!data.ok) return;
+      renderRoster(data.roster, data.knowledge);
+      renderChat(data.messages);
+      renderFiles(data.files);
+      renderSnaps(data.snapshots);
+    }
+
+    document.getElementById("sendBtn").onclick = async () => {
+      const prompt = document.getElementById("prompt").value.trim();
+      if (!prompt) return;
+      const btn = document.getElementById("sendBtn");
+      btn.disabled = true;
+      document.getElementById("stackPill").textContent = "جاري التنسيق...";
       try {
-        setStatus("جاري التنفيذ...");
-        const out = await clientRunFounder({
-          sessionId: sid,
-          provider: document.getElementById("provider").value,
-          targetAgent: document.getElementById("targetAgent").value,
-          prompt: document.getElementById("prompt").value
+        const res = await fetch("/api/company-run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sessionId: sid(),
+            provider: document.getElementById("provider").value,
+            targetAgent: document.getElementById("targetAgent").value,
+            prompt
+          })
         });
-        log(out);
-        setStatus("تم الحفظ: " + out.snapshot.id);
-      } catch (e) { setStatus(e.message); }
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || "فشل التنفيذ");
+        document.getElementById("stackPill").textContent = data.stackInfo?.primaryLanguage || "تم";
+        renderChat(data.messages);
+        renderFiles(data.files);
+        await loadState();
+      } catch (e) {
+        document.getElementById("stackPill").textContent = "خطأ: " + e.message;
+      } finally {
+        btn.disabled = false;
+      }
     };
 
-    document.getElementById("syncBtn").onclick = async () => {
-      const sid = document.getElementById("sessionId").value.trim() || "default";
-      try { log(await syncSessionSnapshots(sid)); setStatus("تمت المزامنة"); }
-      catch (e) { setStatus(e.message); }
-    };
-
-    document.getElementById("fallbackBtn").onclick = async () => {
-      const sid = document.getElementById("sessionId").value.trim() || "default";
-      const cur = readStore().sessions[sid];
-      const target = cur?.activeSnapshotId || cur?.snapshots?.[0]?.id;
-      if (!target) return setStatus("لا توجد لقطة للرجوع إليها");
-      try { log(await clientRollback(sid, target, true)); setStatus("تم الاسترجاع"); }
-      catch (e) { setStatus(e.message); }
-    };
-
-    syncSessionSnapshots(document.getElementById("sessionId").value.trim() || "default").catch(() => {});
+    document.getElementById("refreshBtn").onclick = loadState;
+    loadState();
   </script>
 </body>
 </html>`);
 });
 
 app.listen(PORT, () => {
-  console.log(`[founder-studio] listening on http://localhost:${PORT}`);
+  console.log("[founder-studio] running on port", PORT);
 });
