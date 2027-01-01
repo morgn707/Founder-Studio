@@ -40,7 +40,7 @@ const TEAM_ROSTER = [
     track: "القيادة والهندسة",
     ownedPrefix: "docs/",
     prompt:
-      "أنت المدير التنفيذي لشركة برمجية. تفهم جميع لغات البرمجة والتطبيقات ومنصات السوشل ميديا. حلل طلب العميل، اختر أفضل لغة وتقنية، واكتب شرحاً تفصيلياً دقيقاً لكل مبرمج مع منع أي تداخل في المسارات."
+      "أنت المدير التنفيذي لشركة برمجية. تفهم جميع لغات البرمجة والتطبيقات ومنصات السوشل ميديا. حلل طلب العميل، اختر أفضل لغة وتقنية، واكتب شرحاً تفصيلياً دقيقاً لكل مبرمج مع توضيح ما تم تعديله في المشروع ولماذا."
   },
   {
     id: "dev_frontend",
@@ -48,7 +48,7 @@ const TEAM_ROSTER = [
     track: "frontend/",
     ownedPrefix: "frontend/",
     prompt:
-      "أنت المبرمج الأول المختص بالواجهات والتطبيقات وPWA. عدّل فقط تحت frontend/ ولا تلمس backend/ أو systems/."
+      "أنت المبرمج الأول المختص بالواجهات والتطبيقات وPWA. ركّز على frontend/ وابنِ على الملفات الموجودة بذكاء ووضوح."
   },
   {
     id: "dev_backend",
@@ -56,7 +56,7 @@ const TEAM_ROSTER = [
     track: "backend/",
     ownedPrefix: "backend/",
     prompt:
-      "أنت المبرمج الثاني المختص بالخوادم، APIs، قواعد البيانات، والأمان. عدّل فقط تحت backend/ ولا تلمس frontend/ أو systems/."
+      "أنت المبرمج الثاني المختص بالخوادم، APIs، قواعد البيانات، والأمان. ركّز على backend/ وادعم العقود المطلوبة للواجهة."
   },
   {
     id: "dev_systems",
@@ -64,7 +64,7 @@ const TEAM_ROSTER = [
     track: "systems/",
     ownedPrefix: "systems/",
     prompt:
-      "أنت المبرمج الثالث المختص بالبوتات، الألعاب، السكربتات، والاختبارات. عدّل فقط تحت systems/ ولا تلمس frontend/ أو backend/."
+      "أنت المبرمج الثالث المختص بالبوتات، الألعاب، السكربتات، والاختبارات. ركّز على systems/ واكشف أي تعارضات محتملة."
   },
   {
     id: "social_growth",
@@ -72,7 +72,7 @@ const TEAM_ROSTER = [
     track: "growth/",
     ownedPrefix: "growth/",
     prompt:
-      "أنت مختص السوشل ميديا والتطبيقات. اربط المنتج بسلوك الجمهور في TikTok/Reels/X/Discord/Twitch واكتب خطة إطلاق ومؤشرات دون لمس ملفات الكود البرمجية."
+      "أنت مختص السوشل ميديا والتطبيقات. اربط المنتج بسلوك الجمهور في TikTok/Reels/X/Discord/Twitch واكتب خطة إطلاق ومؤشرات واضحة."
   },
   {
     id: "qa",
@@ -80,7 +80,7 @@ const TEAM_ROSTER = [
     track: "qa/",
     ownedPrefix: "qa/",
     prompt:
-      "أنت مراجع الجودة. تحقق من تعارض المسارات، الحالات الحدية، وتجربة الجوال واكتب تقرير فحص واضح."
+      "أنت مراجع الجودة. راجع التعديلات الجديدة، الحالات الحدية، وتجربة الجوال واكتب تقريراً واقعياً ومباشراً."
   }
 ];
 
@@ -227,7 +227,7 @@ async function saveSessionSnapshot(sessionId, meta, files, messages) {
 function detectBestStack(prompt = "") {
   const text = String(prompt).toLowerCase();
   if (text.includes("roblox") || text.includes("lua")) {
-    return { primaryLanguage: "Luau (Lua)", stack: "Roblox Studio + RemoteEvents + DataStoreService", reason: "الأفضل للأنظمة التفاعلية داخل Roblox." };
+    return { primaryLanguage: "Luau (Lua)", stack: "Roblox Studio + RemoteEvents + DataStoreService", reason: "الأنسب للأنظمة التفاعلية داخل Roblox." };
   }
   if (text.includes("discord") || text.includes("بوت")) {
     return { primaryLanguage: "JavaScript (Node.js)", stack: "discord.js + REST API + JSON/DB", reason: "الأسرع في بناء البوتات والصلاحيات والتذاكر." };
@@ -241,15 +241,17 @@ function detectBestStack(prompt = "") {
   return {
     primaryLanguage: "TypeScript / JavaScript",
     stack: "PWA Mobile Web + Node.js REST API",
-    reason: "الأسرع للنشر المجاني وتشغيل الجوال والربط البرمجي."
+    reason: "الأسرع للنشر وتشغيل الجوال والربط البرمجي."
   };
 }
 
-function isPathAllowedForAgent(agentId, filePath) {
-  const role = TEAM_ROSTER.find((r) => r.id === agentId);
-  if (!role) return false;
-  const clean = String(filePath || "").replace(/^\/+/, "");
-  return clean.startsWith(role.ownedPrefix);
+function summarizeExistingFiles(files = {}) {
+  return Object.entries(files || {})
+    .slice(-12)
+    .map(([filePath, content]) => ({
+      path: filePath,
+      preview: String(content || "").slice(0, 350)
+    }));
 }
 
 function safeParseJson(raw) {
@@ -268,14 +270,25 @@ function safeParseJson(raw) {
   }
 }
 
-async function callLLMAgent({ provider, systemPrompt, userPayload }) {
+async function callLLMAgent({ provider, systemPrompt, userPayload, allowFreeform = false }) {
   const cfg = PROVIDER_CONFIG[provider];
   const apiKey = cfg ? process.env[cfg.apiKeyEnv] : "";
   if (!cfg || !apiKey) return null;
 
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 45_000);
+  const timer = setTimeout(() => ctrl.abort(), 60_000);
   try {
+    const body = {
+      model: process.env[`${provider.toUpperCase()}_MODEL`] || cfg.defaultModel,
+      temperature: allowFreeform ? 0.55 : 0.35,
+      max_tokens: 2400,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: JSON.stringify(userPayload) }
+      ]
+    };
+    if (!allowFreeform) body.response_format = { type: "json_object" };
+
     const res = await fetch(cfg.url, {
       method: "POST",
       headers: {
@@ -283,19 +296,13 @@ async function callLLMAgent({ provider, systemPrompt, userPayload }) {
         Authorization: `Bearer ${apiKey}`
       },
       signal: ctrl.signal,
-      body: JSON.stringify({
-        model: process.env[`${provider.toUpperCase()}_MODEL`] || cfg.defaultModel,
-        temperature: 0.25,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: JSON.stringify(userPayload) }
-        ]
-      })
+      body: JSON.stringify(body)
     });
     if (!res.ok) return null;
     const data = await res.json();
-    return safeParseJson(data?.choices?.[0]?.message?.content || "");
+    const rawText = data?.choices?.[0]?.message?.content || "";
+    const parsed = safeParseJson(rawText);
+    return parsed || { rawText };
   } catch {
     return null;
   } finally {
@@ -305,15 +312,16 @@ async function callLLMAgent({ provider, systemPrompt, userPayload }) {
 
 async function orchestrateCompanyRun({ prompt, provider, targetAgent, existingFiles }) {
   const stackInfo = detectBestStack(prompt);
+  const fileContext = summarizeExistingFiles(existingFiles);
   const knowledgeBlock = `${SOCIAL_APPS_KNOWLEDGE.platforms.join(" | ")} // ${SOCIAL_APPS_KNOWLEDGE.appPatterns.join(" | ")}`;
 
   const ceoFallback = {
-    reply: `استلمت الطلب: "${prompt}". اخترت ${stackInfo.primaryLanguage} (${stackInfo.stack}) لأنها ${stackInfo.reason} وزّعت المهام على المبرمجين الثلاثة مع عزل صارم للمسارات.`,
+    reply: `تمام، استلمت طلبك: "${prompt}". اخترت ${stackInfo.primaryLanguage} (${stackInfo.stack}) لأنها ${stackInfo.reason} وزّعت الشرح على المبرمجين الثلاثة مع بناءً على الملفات الحالية في الجلسة.`,
     briefs: {
-      dev_frontend: `ابنِ واجهة متجاوبة للجوال تدعم الطلب (${prompt}) ضمن frontend/ui.ts فقط، وربطها عبر /api/* بدون تعديل ملفات الخادم.`,
-      dev_backend: `جهّز مسارات REST والتحقق من الصلاحيات وحفظ الحالة ضمن backend/service.ts فقط، مع التزام بعقد JSON الموحد.`,
-      dev_systems: `أضف سكربت الأتمتة/الاختبار ومخطط التهيئة ضمن systems/automation.ts فقط، مع فحص الحدود والتعارضات.`,
-      social_growth: `حضّر خطة نشر لـ TikTok وReels وDiscord تناسب (${prompt}) ضمن growth/launch-playbook.md.`
+      dev_frontend: `طوّر واجهة الجوال للطلب (${prompt}) في frontend/ui.ts ووضّح الربط المتوقع مع الخادم.`,
+      dev_backend: `جهّز منطق الخادم والـ API والتحقق وحفظ الحالة في backend/service.ts.`,
+      dev_systems: `أضف سكربت الأتمتة والاختبارات وفحص التعارضات في systems/automation.ts.`,
+      social_growth: `اكتب خطة إطلاق لـ TikTok وReels وDiscord تناسب (${prompt}) في growth/launch-playbook.md.`
     }
   };
 
@@ -321,13 +329,14 @@ async function orchestrateCompanyRun({ prompt, provider, targetAgent, existingFi
     provider !== "mock"
       ? await callLLMAgent({
           provider,
-          systemPrompt: `${TEAM_ROSTER[0].prompt}\nمرجع السوشل والتطبيقات: ${knowledgeBlock}\nأعد JSON فقط: {"reply":"...","briefs":{"dev_frontend":"...","dev_backend":"...","dev_systems":"...","social_growth":"..."}}`,
-          userPayload: { prompt, stackInfo, targetAgent }
+          allowFreeform: true,
+          systemPrompt: `${TEAM_ROSTER[0].prompt}\nمرجع السوشل والتطبيقات: ${knowledgeBlock}\nإذا أمكن أعد JSON بمفاتيح reply وbriefs، وإلا اكتب شرحاً واضحاً.`,
+          userPayload: { prompt, stackInfo, targetAgent, existingFiles: fileContext }
         })
       : null;
 
   const ceoPlan = {
-    reply: String(ceoLLM?.reply || ceoFallback.reply),
+    reply: String(ceoLLM?.reply || ceoLLM?.rawText || ceoFallback.reply),
     briefs: {
       dev_frontend: String(ceoLLM?.briefs?.dev_frontend || ceoFallback.briefs.dev_frontend),
       dev_backend: String(ceoLLM?.briefs?.dev_backend || ceoFallback.briefs.dev_backend),
@@ -362,48 +371,60 @@ async function orchestrateCompanyRun({ prompt, provider, targetAgent, existingFi
 
     if (member.id === "dev_frontend") {
       filePath = "frontend/ui.ts";
-      fileContent = `// مسار مبرمج 1 (الواجهات فقط) — ${stackInfo.primaryLanguage}\nexport const featureSpec = ${JSON.stringify({ prompt, brief, stackInfo }, null, 2)};\n`;
-      report = `تم إنشاء/تحديث ${filePath} وفق شرح المدير التنفيذي دون لمس backend/ أو systems/.`;
+      fileContent = `// مسار مبرمج 1 (الواجهات) — ${stackInfo.primaryLanguage}\nexport const featureSpec = ${JSON.stringify({ prompt, brief, stackInfo }, null, 2)};\n`;
+      report = `حدّثت ${filePath} بمواصفات الواجهة والربط بناءً على شرح المدير والملفات السابقة.`;
     } else if (member.id === "dev_backend") {
       filePath = "backend/service.ts";
-      fileContent = `// مسار مبرمج 2 (الخوادم والبيانات فقط) — ${stackInfo.primaryLanguage}\nexport const serviceContract = ${JSON.stringify({ prompt, brief, stackInfo }, null, 2)};\n`;
-      report = `تم إنشاء/تحديث ${filePath} مع عزل كامل عن مسارات الواجهة والأنظمة.`;
+      fileContent = `// مسار مبرمج 2 (الخوادم والبيانات) — ${stackInfo.primaryLanguage}\nexport const serviceContract = ${JSON.stringify({ prompt, brief, stackInfo }, null, 2)};\n`;
+      report = `حدّثت ${filePath} بعقد الخدمة والتحقق وحفظ البيانات.`;
     } else if (member.id === "dev_systems") {
       filePath = "systems/automation.ts";
-      fileContent = `// مسار مبرمج 3 (الأنظمة والأتمتة فقط) — ${stackInfo.primaryLanguage}\nexport const automationPlan = ${JSON.stringify({ prompt, brief, stackInfo }, null, 2)};\n`;
-      report = `تم إنشاء/تحديث ${filePath} لتشغيل الاختبارات والأتمتة بمستقلية تامة.`;
+      fileContent = `// مسار مبرمج 3 (الأنظمة والأتمتة) — ${stackInfo.primaryLanguage}\nexport const automationPlan = ${JSON.stringify({ prompt, brief, stackInfo }, null, 2)};\n`;
+      report = `حدّثت ${filePath} لخطة الأتمتة وفحص التعارضات.`;
     } else if (member.id === "social_growth") {
       filePath = "growth/launch-playbook.md";
       fileContent = `# خطة السوشل والتطبيقات\n- الطلب: ${prompt}\n- الشرح: ${brief}\n- القنوات: ${SOCIAL_APPS_KNOWLEDGE.platforms.join("\n- ")}\n`;
-      report = `تم تجهيز ${filePath} بناءً على معرفة منصات التواصل والتطبيقات.`;
+      report = `جهّزت ${filePath} مع ربط القنوات والـ CTA بالطلب.`;
     } else {
       filePath = "qa/checklist.md";
-      fileContent = `# مراجعة الجودة (QA)\n- عزل المسارات: مفعل (frontend/، backend/، systems/، growth/)\n- اللغة المختارة: ${stackInfo.primaryLanguage}\n- الحالة: جاهز للاختبار\n`;
-      report = `تمت مراجعة التعارضات واعتماد ${filePath}.`;
+      fileContent = `# مراجعة الجودة (QA)\n- اللغة المختارة: ${stackInfo.primaryLanguage}\n- الملفات المحدّثة: ${changedFiles.map((c) => c.path).join(", ") || "قيد التحديث"}\n- الحالة: جاهز للاختبار\n`;
+      report = `راجعت التعديلات واعتمدت ${filePath}.`;
     }
 
     if (provider !== "mock") {
       const llm = await callLLMAgent({
         provider,
-        systemPrompt: `${member.prompt}\nمرجع السوشل والتطبيقات: ${knowledgeBlock}\nأعد JSON فقط: {"filePath":"...","content":"...","report":"..."}`,
-        userPayload: { prompt, brief, stackInfo, suggestedPath: filePath }
+        allowFreeform: true,
+        systemPrompt: `${member.prompt}\nمرجع السوشل والتطبيقات: ${knowledgeBlock}\nإذا أمكن أعد JSON بمفاتيح filePath وcontent وreport، وإلا اكتب شرحاً واضحاً مع الكود.`,
+        userPayload: { prompt, brief, stackInfo, suggestedPath: filePath, existingFiles: fileContext }
       });
-      if (llm?.filePath && isPathAllowedForAgent(member.id, llm.filePath) && typeof llm.content === "string") {
-        filePath = llm.filePath.replace(/^\/+/, "");
-        fileContent = llm.content;
+      if (llm?.filePath && typeof llm.content === "string") {
+        const cleanPath = String(llm.filePath).replace(/^\/+/, "").replace(/\.\./g, "");
+        if (cleanPath) {
+          filePath = cleanPath;
+          fileContent = llm.content;
+        }
+      } else if (llm?.rawText) {
+        fileContent = `${fileContent}\n/* ملاحظات إضافية من الوكيل:\n${String(llm.rawText).slice(0, 1500)}\n*/\n`;
       }
       if (llm?.report) report = String(llm.report);
     }
 
+    const wasUpdate = Object.prototype.hasOwnProperty.call(existingFiles, filePath);
     nextFiles[filePath] = fileContent;
-    changedFiles.push({ path: filePath, owner: member.id });
+    changedFiles.push({
+      path: filePath,
+      owner: member.id,
+      action: wasUpdate ? "تحديث" : "إنشاء",
+      summary: report
+    });
 
     thread.push({
       id: `msg-${member.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       from: member.id,
       fromName: member.name,
       to: "ceo",
-      text: `تلقيت شرح المدير: ${brief}\n\nالنتيجة: ${report}\nالملف: ${filePath}`
+      text: `تلقيت شرح المدير: ${brief}\n\nالنتيجة: ${report}\nالملف (${wasUpdate ? "تحديث" : "إنشاء"}): ${filePath}`
     });
   }
 
@@ -467,11 +488,28 @@ app.post("/api/company-run", async (req, res) => {
 
     await saveSessionSnapshot(cleanSession, snapshot, result.nextFiles, allMessages);
 
+    const detailedReport = {
+      summary: result.ceoPlan.reply,
+      stack: `${result.stackInfo.primaryLanguage} — ${result.stackInfo.stack}`,
+      changes: result.changedFiles.map((f) => ({
+        path: f.path,
+        owner: f.owner,
+        action: f.action,
+        summary: f.summary,
+        bytes: Buffer.byteLength(result.nextFiles[f.path] || "", "utf8")
+      })),
+      nextSteps: [
+        "راجع ملفات المسارات في تبويب (ملفات المسارات) وتأكد من أسماء الدوال والمتغيرات.",
+        "إذا أعجبك التعديل اتركه، أو استخدم (اللقطات والتراجع) للرجوع لأي نقطة سابقة."
+      ]
+    };
+
     res.json({
       ok: true,
       sessionId: cleanSession,
       stackInfo: result.stackInfo,
       ceoReply: result.ceoPlan.reply,
+      detailedReport,
       thread: result.thread,
       messages: allMessages,
       changedFiles: result.changedFiles,
@@ -506,7 +544,7 @@ app.get("/", (_req, res) => {
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
   <title>Founder Studio — شركة البرمجة الذكية</title>
   <style>
-    :root{--bg:#0b0c10;--panel:#13161d;--panel2:#191d27;--line:#272d3b;--text:#f5f7fa;--muted:#9aa4b2;--accent:#9e1b24;--accent2:#c62833;--ok:#1f7a4c}
+    :root{--bg:#0b0c10;--panel:#13161d;--panel2:#191d27;--line:#272d3b;--text:#f5f7fa;--muted:#9aa4b2;--accent:#9e1b24;--accent2:#c62833}
     *{box-sizing:border-box}
     body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
     header{position:sticky;top:0;z-index:10;background:rgba(11,12,16,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--line);padding:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px}
@@ -541,6 +579,7 @@ app.get("/", (_req, res) => {
     .list-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;margin-bottom:6px;font-size:12px;background:#0f1218}
     pre{margin:0;background:#090b0f;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:11.5px;overflow:auto;max-height:280px}
     .pill{font-size:11px;padding:3px 8px;border-radius:999px;background:#172b22;color:#6ee7b7;border:1px solid #24543d}
+    #reportBox{margin-top:10px}
   </style>
 </head>
 <body>
@@ -549,7 +588,7 @@ app.get("/", (_req, res) => {
       <div class="badge">FS</div>
       <div>
         <div class="title">Founder Studio</div>
-        <div class="sub">CEO + 3 مبرمجين بمسارات معزولة + سوشل وتطبيقات</div>
+        <div class="sub">CEO + 3 مبرمجين + سوشل وتطبيقات + تقرير تعديلات</div>
       </div>
     </div>
     <span class="pill" id="stackPill">جاهز</span>
@@ -587,6 +626,8 @@ app.get("/", (_req, res) => {
           <button class="btn-primary" id="sendBtn">إرسال إلى المدير التنفيذي</button>
           <button class="btn-ghost" id="refreshBtn">تحديث الحالة</button>
         </div>
+
+        <div id="reportBox"></div>
 
         <div style="margin-top:14px">
           <div class="tabs">
@@ -628,10 +669,26 @@ app.get("/", (_req, res) => {
 
     function renderRoster(roster = [], knowledge = {}) {
       document.getElementById("roster").innerHTML = roster.map((r) =>
-        '<div class="roster-item"><strong>' + r.name + '</strong><span>المسار: ' + r.ownedPrefix + '</span></div>'
+        '<div class="roster-item"><strong>' + escapeHtml(r.name) + '</strong><span>المسار: ' + escapeHtml(r.ownedPrefix) + '</span></div>'
       ).join("");
       const plats = (knowledge.platforms || []).map((p) => '• ' + p).join('<br>');
       document.getElementById("knowledge").innerHTML = plats;
+    }
+
+    function renderReport(report) {
+      const el = document.getElementById("reportBox");
+      if (!el || !report) return;
+      const rows = (report.changes || [])
+        .map((c) => "<li><b>" + escapeHtml(c.path) + "</b> [" + escapeHtml(c.action || "تحديث") + "] (" + escapeHtml(c.owner) + " — " + c.bytes + " بايت): " + escapeHtml(c.summary || "") + "</li>")
+        .join("");
+      const next = (report.nextSteps || []).map((n) => "<li>" + escapeHtml(n) + "</li>").join("");
+      el.innerHTML =
+        '<div class="msg ceo"><div class="msg-head">تقرير المدير التنفيذي — وش صار بالضبط</div>' +
+        escapeHtml(report.summary || "") +
+        '<div style="margin-top:6px;font-size:12px;color:#cbd5e1">التقنية: ' + escapeHtml(report.stack || "") + "</div>" +
+        (rows ? '<ul style="margin:6px 0 0;padding-right:18px">' + rows + "</ul>" : "") +
+        (next ? '<div style="margin-top:6px;font-size:12px;color:#9aa4b2">الخطوات التالية:</div><ul style="margin:4px 0 0;padding-right:18px">' + next + "</ul>" : "") +
+        "</div>";
     }
 
     function renderChat(messages = []) {
@@ -726,6 +783,7 @@ app.get("/", (_req, res) => {
         const data = await res.json();
         if (!data.ok) throw new Error(data.error || "فشل التنفيذ");
         document.getElementById("stackPill").textContent = data.stackInfo?.primaryLanguage || "تم";
+        renderReport(data.detailedReport);
         renderChat(data.messages);
         renderFiles(data.files);
         await loadState();
